@@ -1,0 +1,47 @@
+global:
+  scrape_interval: 30s
+  scrape_timeout: 10s
+
+rule_files:
+  - alert.yml
+
+scrape_configs:
+  - job_name: prometheus
+    honor_timestamps: true
+    scrape_interval: 15s
+    scrape_timeout: 10s
+    metrics_path: /metrics
+    scheme: http
+    static_configs:
+    - targets:
+      - localhost:9090
+
+  - job_name: "auth"
+    static_configs:
+    - targets:
+      - auth_prom_exporter:8099
+  - job_name: "nginx"
+    static_configs:
+    - targets:
+      - nginx_prom_exporter:9113
+
+  - job_name: mysql
+    metrics_path: /probe
+    params:
+      # Not required. Will match value to child in config file. Default value is `client`.
+      auth_module: [client]
+    static_configs:
+    - targets:
+      - auth_mysql:3306
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: auth_mysql_prom:9104
+
+  - job_name: redis_exporter
+    static_configs:
+    - targets: ['redis_exporter:9121']
+

@@ -1,0 +1,205 @@
+{
+  "annotations": {
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
+        "enable": true,
+        "hide": true,
+        "iconColor": "rgba(0, 211, 255, 1)",
+        "name": "Annotations & Alerts",
+        "type": "dashboard"
+      }
+    ]
+  },
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 0,
+  "links": [],
+  "panels": [
+    {
+      "datasource": {
+        "type": "mysql",
+        "uid": "P211906C1C32DB77E"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "color-text"
+            },
+            "footer": {
+              "reducers": []
+            },
+            "hideFrom": {
+              "viz": false
+            },
+            "inspect": false
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "red",
+                "value": 80
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Total Value"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "currencyUSD"
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 19,
+        "w": 13,
+        "x": 0,
+        "y": 0
+      },
+      "id": 1,
+      "options": {
+        "cellHeight": "sm",
+        "enablePagination": false,
+        "showHeader": true,
+        "sortBy": [
+          {
+            "desc": false,
+            "displayName": "Total Value"
+          }
+        ]
+      },
+      "pluginVersion": "12.4.0",
+      "targets": [
+        {
+          "dataset": "alliance_auth",
+          "datasource": {
+            "type": "mysql",
+            "uid": "P211906C1C32DB77E"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT au.username \"Main toon\"\r\n-- ,ec.character_name, \r\n-- el.location_name, cmo.is_buy_order \r\n,COUNT(1) \"Number of Orders\", SUM(cmo.volume_remain * cmo.price) \"Total Value\"\r\n--  , SUM(volume_remain) as volume_remain\r\n--  ,cmo.type_id , eit.`name`\r\n--  , ca.character_id\r\n--  ,co.user_id, cmo.character_id, cmo.location_id\r\n--  ,cmo.volume_remain\r\nFROM corptools_charactermarketorder cmo, corptools_evelocation el, corptools_eveitemtype eit\r\n, corptools_characteraudit ca, eveonline_evecharacter ec, authentication_characterownership co, auth_user au\r\nWHERE cmo.volume_remain > 0  and cmo.state = 'active'\r\nAND cmo.location_id = el.location_id\r\nAND cmo.character_id = ca.id AND ca.character_id = ec.id AND co.character_id = ec.id AND au.id = co.user_id\r\nAND cmo.type_id = eit.type_id\r\n-- AND au.username = 'Izakbar'\r\nAND is_buy_order IS NULL \r\nAND cmo.location_id in ($Location)\r\n-- AND cmo.type_id = 12005\r\nGROUP BY co.user_id  -- ,cmo.character_id, \r\n-- cmo.location_id,cmo.is_buy_order \r\n-- ,cmo.type_id\r\nORDER BY \r\n-- co.user_id, \r\n-- cmo.character_id, \r\n-- cmo.location_id,cmo.is_buy_order\r\nCOUNT(1) DESC\r\n",
+          "refId": "A",
+          "sql": {
+            "columns": [
+              {
+                "name": "COUNT",
+                "parameters": [
+                  {
+                    "name": "username",
+                    "type": "functionParameter"
+                  }
+                ],
+                "type": "function"
+              }
+            ],
+            "groupBy": [
+              {
+                "property": {
+                  "type": "string"
+                },
+                "type": "groupBy"
+              }
+            ],
+            "limit": 50
+          },
+          "table": "auth_user"
+        }
+      ],
+      "title": "Member sell orders",
+      "transparent": true,
+      "type": "table"
+    }
+  ],
+  "preload": false,
+  "schemaVersion": 42,
+  "tags": [],
+  "templating": {
+    "list": [
+      {
+        "current": {
+          "text": [
+            "BKG-Q2 - Insidious Prime"
+          ],
+          "value": [
+            "1032721770598"
+          ]
+        },
+        "datasource": {
+          "type": "mysql",
+          "uid": "P211906C1C32DB77E"
+        },
+        "definition": "select\r\n   distinct(orders.location_id) as __value,\r\n   IFNULL(el.location_name, IFNULL((\r\n   select\r\n      name \r\n   from\r\n      corptools_mapsystem \r\n   where\r\n      system_id = orders.location_id), concat(\"Unknown (\", orders.location_id, \")\"))) as __text\r\n   from\r\n      corptools_charactermarketorder orders \r\n      join\r\n         corptools_characteraudit ac \r\n         on orders.character_id = ac.id \r\n      join\r\n         corptools_eveitemtype it \r\n         on orders.type_id = it.type_id \r\n      left outer join\r\n         corptools_evelocation el \r\n         on orders.location_name_id = el.location_id \r\n   where\r\nac.last_update_assets >= NOW() - INTERVAL 48 HOUR \r\nand orders.is_buy_order IS NULL and orders.is_corporation = 0 and orders.volume_remain > 0 and orders.state = 'active'\r\n   order by\r\n      2\r\n",
+        "description": "",
+        "includeAll": true,
+        "multi": true,
+        "name": "Location",
+        "options": [],
+        "query": {
+          "dataset": "alliance_auth",
+          "editorMode": "code",
+          "format": "table",
+          "query": "select\r\n   distinct(orders.location_id) as __value,\r\n   IFNULL(el.location_name, IFNULL((\r\n   select\r\n      name \r\n   from\r\n      corptools_mapsystem \r\n   where\r\n      system_id = orders.location_id), concat(\"Unknown (\", orders.location_id, \")\"))) as __text\r\n   from\r\n      corptools_charactermarketorder orders \r\n      join\r\n         corptools_characteraudit ac \r\n         on orders.character_id = ac.id \r\n      join\r\n         corptools_eveitemtype it \r\n         on orders.type_id = it.type_id \r\n      left outer join\r\n         corptools_evelocation el \r\n         on orders.location_name_id = el.location_id \r\n   where\r\nac.last_update_assets >= NOW() - INTERVAL 48 HOUR \r\nand orders.is_buy_order IS NULL and orders.is_corporation = 0 and orders.volume_remain > 0 and orders.state = 'active'\r\n   order by\r\n      2\r\n",
+          "rawQuery": true,
+          "rawSql": "select\r\n   distinct(orders.location_id) as __value,\r\n   IFNULL(el.location_name, IFNULL((\r\n   select\r\n      name \r\n   from\r\n      corptools_mapsystem \r\n   where\r\n      system_id = orders.location_id), concat(\"Unknown (\", orders.location_id, \")\"))) as __text\r\n   from\r\n      corptools_charactermarketorder orders \r\n      join\r\n         corptools_characteraudit ac \r\n         on orders.character_id = ac.id \r\n      join\r\n         corptools_eveitemtype it \r\n         on orders.type_id = it.type_id \r\n      left outer join\r\n         corptools_evelocation el \r\n         on orders.location_name_id = el.location_id \r\n   where\r\nac.last_update_assets >= NOW() - INTERVAL 48 HOUR \r\nand orders.is_buy_order IS NULL and orders.is_corporation = 0 and orders.volume_remain > 0 and orders.state = 'active'\r\n   order by\r\n      2\r\n",
+          "refId": "SQLVariableQueryEditor-VariableQuery",
+          "sql": {
+            "columns": [
+              {
+                "parameters": [],
+                "type": "function"
+              }
+            ],
+            "groupBy": [
+              {
+                "property": {
+                  "type": "string"
+                },
+                "type": "groupBy"
+              }
+            ],
+            "limit": 50
+          }
+        },
+        "refresh": 1,
+        "regex": "",
+        "regexApplyTo": "value",
+        "type": "query"
+      }
+    ]
+  },
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "timepicker": {},
+  "timezone": "browser",
+  "title": "Sell Orders",
+  "uid": "adk9zmj",
+  "version": 23,
+  "weekStart": ""
+}

@@ -1,0 +1,330 @@
+
+x-allianceauth-include-base: &allianceauth-include-base
+  env_file:
+    - ./.env
+
+x-allianceauth-base: &allianceauth-base
+  image: ${AA_DOCKER_TAG?err}
+  build:
+    context: .
+    dockerfile: auth.dockerfile
+    args:
+      AA_DOCKER_TAG: ${AA_DOCKER_TAG?err}
+  env_file:
+    - ./.env
+  volumes:
+  # Lets add all the files from the conf folder that can be edited to make changes we use acrsso plugs/auth
+    - ./conf/local.py:/home/allianceauth/myauth/myauth/settings/local.py
+    - ./conf/celery.py:/home/allianceauth/myauth/myauth/celery.py
+    - ./conf/prom_exporter.py:/home/allianceauth/myauth/prom_exporter.py
+    - ./conf/urls.py:/home/allianceauth/myauth/myauth/urls.py
+  # Because we like todo templte overrides every now and then lets map this folder so that we can see this
+    - ./templates:/home/allianceauth/myauth/myauth/templates/
+  #We like to check for the health of the worker containr
+    - ./conf/memory_check.sh:/memory_check.sh
+    - static-volume:/var/www/myauth/static
+  depends_on:
+    - redis
+    - auth_mysql
+    - loki
+#  security_opt:
+#    - no-new-privileges:true
+  working_dir: /home/allianceauth/myauth/
+  stop_grace_period: 10m
+
+x-allianceauth-health-check: &allianceauth-health-checks
+  healthcheck:
+    test: [
+      "CMD",
+      "/memory_check.sh",
+      "500000000"
+    ]
+    interval: 60s
+    timeout: 10s
+    retries: 3
+    start_period: 5m
+  labels:
+    - "autoheal=true"
+
+
+services:
+  auth_mysql:
+    <<: *allianceauth-include-base
+    image: mariadb:latest
+    command: [mariadbd, --default-authentication-plugin=mysql_native_password]
+    ports:
+      - 3307:3306 #  Allows outside docker access
+    volumes:
+      - ./mysql-data:/var/lib/mysql
+      - ./conf/setup.sql:/docker-entrypoint-initdb.d/setup.sql
+      # If importing from another install create SQL file and remove the line above and uncomment below with the initial import you can then comment out once imported
+      #- ./import.sql:/docker-entrypoint-initdb.d/import.sql
+      - ./conf/aa_mariadb.cnf:/etc/mysql/conf.d/aa_mariadb.cnf
+    environment:
+      - MYSQL_ROOT_PASSWORD=${AA_DB_ROOT_PASSWORD?err}
+      - MARIADB_MYSQL_LOCALHOST_USER=1
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 10s
+      retries: 3
+    restart: unless-stopped    
+
+  auth_mysql_prom:
+    <<: *allianceauth-include-base
+    image: prom/mysqld-exporter
+    restart: unless-stopped
+    volumes: 
+      - ./conf/mysqld_exporter.cnf:/.my.cnf 
+    depends_on:
+      - auth_mysql
+
+  nginx:
+    <<: *allianceauth-include-base
+    image: nginx:stable
+    restart: always
+    volumes:
+      - ./conf/nginx.conf:/etc/nginx/nginx.conf
+      - static-volume:/var/www/myauth/static
+    depends_on:
+      - allianceauth_gunicorn
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10Mb"
+        max-file: "5"
+
+  nginx_prom_exporter:
+    image: nginx/nginx-prometheus-exporter
+    command: --nginx.scrape-uri=http://nginx:80/stub_status
+    restart: unless-stopped
+    depends_on:
+      - nginx
+
+  proxy:
+    <<: *allianceauth-include-base
+    image: jc21/nginx-proxy-manager:latest
+    restart: always
+    ports:
+      - ${PROXY_HTTP_PORT:-80}:80
+      - ${PROXY_DASH_PORT:-81}:81
+      - ${PROXY_HTTPS_PORT:-443}:443
+    # Uncomment this section to use a dedicated database for Nginx Proxy Manager
+    # environment:
+    #   DB_MYSQL_HOST: "proxy-db"
+    #   DB_MYSQL_PORT: 3306
+    #   DB_MYSQL_USER: "npm"
+    #   DB_MYSQL_PASSWORD: "${PROXY_MYSQL_PASS?err}"
+    #   DB_MYSQL_NAME: "npm"
+    volumes:
+      - proxy-data:/data
+      - proxy-le:/etc/letsencrypt
+    healthcheck:
+      test: ["CMD", "/bin/check-health"]
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10Mb"
+        max-file: "5"
+
+
+  grafana:
+    <<: *allianceauth-include-base
+    image: grafana/grafana-oss:latest
+    restart: always
+    ports:
+      - 3001:3000
+    depends_on:
+      - auth_mysql
+    volumes:
+      - ./conf/grafana-datasource.yml:/etc/grafana/provisioning/datasources/datasource.yaml
+      - ./conf/grafana-dashboards.yml:/etc/grafana/provisioning/dashboards/datasource.yaml
+      - ./conf/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    environment:
+      GF_INSTALL_PLUGINS: grafana-piechart-panel,grafana-clock-panel,grafana-simple-json-datasource
+      GF_SECURITY_ADMIN_USERNAME: ${GF_SECURITY_ADMIN_USERNAME}
+      GF_SECURITY_ADMIN_PASSWORD: ${GF_SECURITY_ADMIN_PASSWORD}
+      GF_AUTH_DATABASE_PASSWORD: ${GRAFANA_DB_PASSWORD}
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10Mb"
+        max-file: "5"
+
+  prometheus:
+    <<: *allianceauth-include-base
+    image: prom/prometheus:latest
+    restart: always
+    ports:
+      - '${PROM_PORT:-9000}:9090'
+    volumes:
+      - ./conf/prometheus:/etc/prometheus
+      - prometheus-data:/prometheus
+    command: --web.enable-lifecycle  --config.file=/etc/prometheus/prometheus.yml
+
+  loki:
+    <<: *allianceauth-include-base
+    image: grafana/loki:latest
+    restart: always
+    ports:
+      - "3100:3100"
+    volumes:
+      - ./conf/loki/local-config.yaml:/etc/loki/local-config.yaml:rw
+    command: -config.file=/etc/loki/local-config.yaml
+
+  redis:
+    <<: *allianceauth-include-base
+    image: redis:8
+    command: redis-server
+    restart: always
+    volumes:
+      - "redis-data:/data"
+      - ./conf/redis_healthcheck.sh:/usr/local/bin/redis_healthcheck.sh
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/redis_healthcheck.sh"]
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10Mb"
+        max-file: "5"
+
+  redis_exporter:
+    <<: *allianceauth-include-base
+    image: oliver006/redis_exporter
+    depends_on: 
+      - redis
+    command: -redis.addr redis
+    restart: unless-stopped
+
+
+  allianceauth_gunicorn:
+    ports:
+      - 8001:8000
+    <<: [*allianceauth-base]
+    restart: on-failure
+    depends_on:
+      - auth_mysql
+      - redis
+    entrypoint: [
+      "gunicorn",
+      "myauth.wsgi",
+      "--bind=0.0.0.0:8000",
+      "--workers=3",
+      "--timeout=120",
+      "--max-requests=500",
+      "--max-requests-jitter=50"
+    ]
+
+  allianceauth_beat:
+    <<: [*allianceauth-base]
+    restart: on-failure
+    entrypoint: [
+      "celery",
+      "-A",
+      "myauth",
+      "beat"
+    ]
+
+  allianceauth_worker:
+    <<: [*allianceauth-base, *allianceauth-health-checks]
+    restart: always
+    entrypoint: [
+      "celery",
+      "-A",
+      "myauth",
+      "worker",
+      "--pool=threads",
+      "--concurrency=5",
+      "-n",
+      "worker_%n"
+    ]
+    deploy:
+      replicas: 2
+
+  auth_prom_exporter:
+    #    ports:
+    #      - 8099:8099
+    <<: [*allianceauth-base ]
+    entrypoint: ["gunicorn","--bind=0.0.0.0:8099","--max-requests=10000","--workers=1","--log-level=debug","prom_exporter:app"]
+    restart: unless-stopped
+
+  allianceauth_discordbot:
+    <<: [ *allianceauth-base ]
+    restart: on-failure
+    entrypoint: [ "python", "-u", "/home/allianceauth/myauth/manage.py", "run_authbot" ]
+
+#  mumble-server:
+#    image: mumblevoip/mumble-server:latest
+#    restart: always
+#    environment:
+#      - MUMBLE_SUPERUSER_PASSWORD=${MUMBLE_SUPERUSER_PASSWORD}
+#      - MUMBLE_CONFIG_ice="tcp -h 127.0.0.1 -p 6502"
+#      - MUMBLE_CONFIG_icesecretwrite=${MUMBLE_ICESECRETWRITE}
+#      - MUMBLE_CONFIG_serverpassword=${MUMBLE_SERVERPASSWORD}
+#      - MUMBLE_CONFIG_opusthreshold=0
+#      - MUMBLE_CONFIG_suggestPushToTalk=true
+#      - MUMBLE_CONFIG_suggestVersion=1.4.0
+#      - MUMBLE_CONFIG_USERS=100
+#      - MUMBLE_CONFIG_WELCOMETEXT="Welcome to THERAPY AllianceAuth Mumble"
+#      - MUMBLE_CONFIG_DATABASE=alliance_auth_mumble
+#      - MUMBLE_CONFIG_DB_DRIVER=QMYSQL
+#      - MUMBLE_CONFIG_DB_USERNAME=mumble
+#      - MUMBLE_CONFIG_DB_PASSWORD=${MUMBLE_DB_PASSWORD}
+#      - MUMBLE_CONFIG_DB_HOST=auth_mysql
+#    ports:
+#      - 64738:64738
+#      - 64738:64738/udp
+#    volumes:
+#      - mumble-data:/data
+#      - ./conf/mumble_server.ini:/data/mumble_server_config.ini
+#    logging:
+#      driver: "json-file"
+#      options:
+#        max-size: "10Mb"
+#        max-file: "5"
+#    # Health check verifies the TCP control port is responding
+#    healthcheck:
+#      test: ["CMD", "nc", "-z", "localhost", "64738"]
+#      interval: 30s
+#      timeout: 5s
+#      retries: 3
+#      start_period: 10s
+#
+#  mumble_authenticator:
+#    <<: [*allianceauth-base]
+#    build:
+#      context: .
+#      dockerfile: ./mumble-authenticator/Dockerfile
+#    restart: always
+#    volumes:
+#      - ./mumble-authenticator/authenticator.py:/authenticator.py
+#      - ./mumble-authenticator/authenticator.ini:/authenticator.ini
+#    environment:
+#      - MUMBLE_SUPERUSER_PASSWORD=${MUMBLE_SUPERUSER_PASSWORD}
+#      - MUMBLE_CONFIG_ice="tcp -h 127.0.0.1 -p 6502"
+#      - MUMBLE_CONFIG_icesecretwrite=${MUMBLE_ICESECRETWRITE}
+#      - MUMBLE_CONFIG_serverpassword=${MUMBLE_SERVERPASSWORD}
+#    depends_on:
+#      - mumble-server
+#      - auth_mysql
+##    command: /home/allianceauth/venv/bin/python authenticator.py
+##    command: "sleep 10m"
+#    logging:
+#      driver: "json-file"
+#      options:
+#        max-size: "10Mb"
+#        max-file: "5"
+#    entrypoint: [
+#     "python",
+#     "/authenticator.py"
+#   ]
+
+volumes:
+  redis-data:
+  static-volume:
+  grafana-data:
+  prometheus-data:
+  proxy-data:
+  proxy-le:
+#  mumble-data:

@@ -1,0 +1,194 @@
+{
+  "annotations": {
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
+        "enable": true,
+        "hide": true,
+        "iconColor": "rgba(0, 211, 255, 1)",
+        "name": "Annotations & Alerts",
+        "type": "dashboard"
+      }
+    ]
+  },
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 0,
+  "links": [],
+  "panels": [
+    {
+      "datasource": {
+        "type": "mysql",
+        "uid": "P211906C1C32DB77E"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "color-text"
+            },
+            "footer": {
+              "reducers": []
+            },
+            "hideFrom": {
+              "viz": false
+            },
+            "inspect": false
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "red",
+                "value": 80
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Characters"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": ""
+              },
+              {
+                "id": "custom.hideFrom.viz",
+                "value": true
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Balance"
+            },
+            "properties": [
+              {
+                "id": "custom.hideFrom.viz",
+                "value": true
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Ratting ISK"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "ESS ISK"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 24,
+        "w": 15,
+        "x": 0,
+        "y": 0
+      },
+      "id": 1,
+      "options": {
+        "cellHeight": "sm",
+        "enablePagination": false,
+        "showHeader": true,
+        "sortBy": [
+          {
+            "desc": true,
+            "displayName": "Ratting ISK"
+          }
+        ]
+      },
+      "pluginVersion": "12.4.0",
+      "targets": [
+        {
+          "dataset": "alliance_auth",
+          "datasource": {
+            "type": "mysql",
+            "uid": "P211906C1C32DB77E"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT \r\n(\r\n    SELECT mc.character_name\r\n      FROM `authentication_characterownership` \r\nINNER JOIN `eveonline_evecharacter` ON ( `authentication_characterownership`.`character_id` = `eveonline_evecharacter`.`id`) \r\nINNER JOIN authentication_userprofile up ON up.user_id = authentication_characterownership.user_id \r\nINNER JOIN eveonline_evecharacter mc ON up.main_character_id = mc.id \r\n     WHERE `eveonline_evecharacter`.`id` = ec.id \r\n\t  LIMIT 1 ) as \"Main\",   \r\n\t  GROUP_CONCAT(ec.character_name SEPARATOR \", \") as \"Characters\",  \r\n\t  SUM(ac.balance) as \"Balance\"\r\n    ,SUM(je2.bounty_amt) AS \"Ratting ISK\"\r\n    ,SUM(je2.ess_amt) AS \"ESS ISK\"\r\n\t  FROM eveonline_evecharacter ec \r\n\t  join corptools_characteraudit ac on ac.character_id = ec.id\r\n\t  LEFT OUTER JOIN \r\n(\r\nSELECT  je.character_id, \r\nSUM(IF(je.ref_type = \"ess_escrow_transfer\",je.amount,0)) ess_amt,\r\nSUM(IF(je.ref_type = \"bounty_prizes\",je.amount,0)) bounty_amt,\r\nSUM(IF(je.ref_type = \"market_transaction\",je.amount,0)) market_amt\r\nFROM corptools_characterwalletjournalentry je\r\nWHERE je.ref_type IN ('bounty_prizes','ess_escrow_transfer','market_transaction')\r\nAND $__timeFilter(je.date)\r\nGROUP BY je.character_id\r\n) je2 ON je2.character_id = ac.id\r\n\t WHERE ac.last_update_wallet >= NOW() - INTERVAL 48 HOUR\r\n\t group by 1\r\n\t order by SUM(ac.balance) DESC",
+          "refId": "A",
+          "sql": {
+            "columns": [
+              {
+                "name": "COUNT",
+                "parameters": [
+                  {
+                    "name": "username",
+                    "type": "functionParameter"
+                  }
+                ],
+                "type": "function"
+              }
+            ],
+            "groupBy": [
+              {
+                "property": {
+                  "type": "string"
+                },
+                "type": "groupBy"
+              }
+            ],
+            "limit": 50
+          },
+          "table": "auth_user"
+        }
+      ],
+      "title": "ISK Generation : Ratting",
+      "transparent": true,
+      "type": "table"
+    }
+  ],
+  "preload": false,
+  "schemaVersion": 42,
+  "tags": [],
+  "templating": {
+    "list": []
+  },
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "timepicker": {},
+  "timezone": "browser",
+  "title": "Ratting ISK",
+  "uid": "adk9kmh",
+  "version": 4,
+  "weekStart": ""
+}
