@@ -112,6 +112,7 @@ And we are done!
 ## Updating Auth
 
 You could edit the AA_DOCKER_TAG in your .env and run ```scripts/RebuildAuth.sh```
+
 If you fancy you could update via pip then restart :
 ```
 docker compose exec -it allianceauth_gunicorn pip install --upgrade allianceauth
